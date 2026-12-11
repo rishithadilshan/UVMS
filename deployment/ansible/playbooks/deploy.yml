@@ -1,0 +1,13 @@
+---
+- name: Deploy UVMS
+  hosts: azure
+  become: true
+  gather_facts: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    uvms_deploy_path: /opt/uvms
+    uvms_app_port: 8080
+  roles:
+    - docker
+    - uvms

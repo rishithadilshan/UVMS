@@ -1,0 +1,100 @@
+pipeline {
+    agent any
+
+    environment {
+        DOCKERHUB_NAMESPACE = 'rishithadilshan'
+        BACKEND_IMAGE = 'rishithadilshan/uvms-backend'
+        FRONTEND_IMAGE = 'rishithadilshan/uvms-frontend'
+    }
+
+    options {
+        skipDefaultCheckout(true)
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                script {
+                    env.IMAGE_TAG = sh(
+                        script: 'git rev-parse --short=12 HEAD',
+                        returnStdout: true
+                    ).trim()
+                }
+            }
+        }
+
+        stage('Build and publish images') {
+            when {
+                branch 'main'
+            }
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        test "$DOCKERHUB_USERNAME" = "$DOCKERHUB_NAMESPACE"
+                        printf '%s' "$DOCKERHUB_TOKEN" |
+                            docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+                        docker build -t "$BACKEND_IMAGE:$IMAGE_TAG" ./backend
+                        docker build -t "$FRONTEND_IMAGE:$IMAGE_TAG" ./frontend
+                        docker push "$BACKEND_IMAGE:$IMAGE_TAG"
+                        docker push "$FRONTEND_IMAGE:$IMAGE_TAG"
+                        docker logout
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to Azure') {
+            when {
+                branch 'main'
+            }
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'azure-vm-ssh-key',
+                        keyFileVariable: 'SSH_KEY_FILE',
+                        usernameVariable: 'SSH_USER'
+                    ),
+                    file(
+                        credentialsId: 'uvms-prod-env',
+                        variable: 'PROD_ENV_FILE'
+                    )
+                ]) {
+                    dir('deployment/ansible') {
+                        sh '''
+                            set -eu
+                            inventory=inventory/azure.ini
+                            playbook=playbooks/deploy.yml
+                            host_list=$(ansible-playbook -i "$inventory" "$playbook" --list-hosts)
+                            printf '%s\\n' "$host_list"
+                            printf '%s\\n' "$host_list" | grep -Eq 'hosts \\([1-9][0-9]*\\):' || {
+                                echo "Azure inventory has no hosts; configure $inventory before deploying." >&2
+                                exit 1
+                            }
+
+                            ansible-playbook \
+                                -i "$inventory" \
+                                "$playbook" \
+                                --private-key "$SSH_KEY_FILE" \
+                                -e "ansible_user=$SSH_USER" \
+                                -e "uvms_backend_image=$BACKEND_IMAGE:$IMAGE_TAG" \
+                                -e "uvms_frontend_image=$FRONTEND_IMAGE:$IMAGE_TAG" \
+                                -e "uvms_env_file=$PROD_ENV_FILE"
+                        '''
+                    }
+                }
+            }
+        }
+    }
+}

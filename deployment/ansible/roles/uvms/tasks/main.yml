@@ -1,0 +1,106 @@
+---
+- name: Validate deployment inputs
+  ansible.builtin.assert:
+    that:
+      - uvms_backend_image is defined
+      - uvms_frontend_image is defined
+      - uvms_env_file is defined
+    fail_msg: "Provide uvms_backend_image, uvms_frontend_image, and uvms_env_file."
+
+- name: Create UVMS deployment directory
+  ansible.builtin.file:
+    path: "{{ uvms_deploy_path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Copy Docker Compose configuration
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../../docker-compose.yml"
+    dest: "{{ uvms_deploy_path }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install production environment file
+  ansible.builtin.copy:
+    src: "{{ uvms_env_file }}"
+    dest: "{{ uvms_deploy_path }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Configure backend image
+  ansible.builtin.lineinfile:
+    path: "{{ uvms_deploy_path }}/.env"
+    regexp: "^UVMS_BACKEND_IMAGE="
+    line: "UVMS_BACKEND_IMAGE={{ uvms_backend_image }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Configure frontend image
+  ansible.builtin.lineinfile:
+    path: "{{ uvms_deploy_path }}/.env"
+    regexp: "^UVMS_FRONTEND_IMAGE="
+    line: "UVMS_FRONTEND_IMAGE={{ uvms_frontend_image }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Configure application port
+  ansible.builtin.lineinfile:
+    path: "{{ uvms_deploy_path }}/.env"
+    regexp: "^APP_PORT="
+    line: "APP_PORT={{ uvms_app_port }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Validate production Compose configuration
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --env-file
+      - .env
+      - config
+      - --quiet
+  args:
+    chdir: "{{ uvms_deploy_path }}"
+  changed_when: false
+
+- name: Pull application images
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --env-file
+      - .env
+      - pull
+  args:
+    chdir: "{{ uvms_deploy_path }}"
+
+- name: Start or update UVMS services
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --env-file
+      - .env
+      - up
+      - --detach
+      - --remove-orphans
+      - --no-build
+  args:
+    chdir: "{{ uvms_deploy_path }}"
+
+- name: Wait for UVMS health endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ uvms_app_port }}/api/health"
+    status_code: 200
+  register: uvms_health_check
+  retries: 18
+  delay: 10
+  until: uvms_health_check.status | default(0) == 200

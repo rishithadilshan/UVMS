@@ -1,0 +1,47 @@
+pipeline {
+    agent any
+
+    options {
+        skipDefaultCheckout(true)
+        timestamps()
+        timeout(time: 20, unit: 'MINUTES')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Backend checks') {
+            steps {
+                dir('backend') {
+                    sh 'node --version'
+                    sh 'npm ci'
+                    sh 'node --check server.js'
+                    sh 'node --check scripts/migrate.js'
+                    sh 'node --check scripts/create-admin.js'
+                    sh 'node --check scripts/seed-dev.js'
+                    sh 'npm test'
+                }
+            }
+        }
+
+        stage('Frontend build') {
+            steps {
+                dir('frontend') {
+                    sh 'npm ci'
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Docker image builds') {
+            steps {
+                sh 'docker build -t uvms-backend:ci ./backend'
+                sh 'docker build -t uvms-frontend:ci ./frontend'
+            }
+        }
+    }
+}

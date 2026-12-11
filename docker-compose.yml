@@ -15,6 +15,7 @@ services:
       retries: 15
     networks: [uvms]
   migrate:
+    image: ${UVMS_BACKEND_IMAGE:-uvms-backend:local}
     build: ./backend
     command: ["node", "scripts/migrate.js"]
     environment:
@@ -25,6 +26,7 @@ services:
     networks: [uvms]
     restart: "no"
   backend:
+    image: ${UVMS_BACKEND_IMAGE:-uvms-backend:local}
     build: ./backend
     restart: unless-stopped
     environment:
@@ -50,6 +52,7 @@ services:
       migrate: { condition: service_completed_successfully }
     networks: [uvms]
   frontend:
+    image: ${UVMS_FRONTEND_IMAGE:-uvms-frontend:local}
     build: ./frontend
     restart: unless-stopped
     ports: ["${APP_PORT:-8080}:80"]

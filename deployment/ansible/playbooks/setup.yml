@@ -1,0 +1,7 @@
+---
+- name: Prepare UVMS hosts
+  hosts: azure
+  become: true
+  gather_facts: true
+  roles:
+    - docker
