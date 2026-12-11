@@ -13,3 +13,9 @@ coverage/
 .vscode/
 .idea/
 backend/config-demo-data.json
+
+# Terraform local state and variable files
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
